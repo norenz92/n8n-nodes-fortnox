@@ -307,12 +307,12 @@ export const invoiceFields: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['invoice'],
-				operation: ['create'],
+				operation: ['create', 'update'],
 			},
 		},
 		default: '',
 		description:
-			'JSON array of invoice row objects. Each object can have: ArticleNumber, AccountNumber, DeliveredQuantity, Description, Price. Use this instead of the Invoice Rows field above when building rows dynamically from a list. Example: [{"ArticleNumber": "1001", "DeliveredQuantity": 2, "Price": 100}]',
+			'JSON array of invoice row objects. Each object can have: ArticleNumber, AccountNumber, DeliveredQuantity, Description, Price. Use this instead of the Invoice Rows field when building rows dynamically from a list. On update, these rows replace all existing rows on the draft invoice. Example: [{"ArticleNumber": "1001", "DeliveredQuantity": 2, "Price": 100}]',
 	},
 
 	// ---------------------------------------------------------------

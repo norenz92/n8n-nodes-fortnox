@@ -20,6 +20,38 @@ import { orderFields, orderOperations } from './OrderDescription';
  * Strip empty/default values from row objects so Fortnox can auto-fill from article settings.
  * Specifically, omitting AccountNumber lets Fortnox use the article's pre-assigned account.
  */
+/**
+ * Parse the "Invoice Rows (JSON)" parameter, which may be a JSON string
+ * or an already-evaluated array (when set through an expression).
+ * Returns null when the parameter is empty.
+ */
+function parseRowsJson(
+	this: IExecuteFunctions,
+	value: string | IDataObject[] | undefined,
+	itemIndex: number,
+): IDataObject[] | null {
+	if (value === undefined || value === null) return null;
+	if (Array.isArray(value)) return value as IDataObject[];
+	if (typeof value === 'string') {
+		if (value.trim() === '') return null;
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(value);
+		} catch {
+			throw new NodeOperationError(this.getNode(), 'Invalid JSON in Invoice Rows (JSON) field', {
+				itemIndex,
+			});
+		}
+		if (!Array.isArray(parsed)) {
+			throw new NodeOperationError(this.getNode(), 'Invoice Rows (JSON) must be a JSON array', {
+				itemIndex,
+			});
+		}
+		return parsed as IDataObject[];
+	}
+	return null;
+}
+
 function stripEmptyRowDefaults(rows: IDataObject[]): IDataObject[] {
 	return rows.map((row) => {
 		const cleaned: IDataObject = {};
@@ -179,20 +211,9 @@ export class Fortnox implements INodeType {
 
 						// Normalize rows: JSON input takes priority over fixedCollection
 						let rows: IDataObject[] = [];
-						if (invoiceRowsJson) {
-							if (typeof invoiceRowsJson === 'string' && invoiceRowsJson.trim() !== '') {
-								try {
-									rows = JSON.parse(invoiceRowsJson) as IDataObject[];
-								} catch {
-									throw new NodeOperationError(
-										this.getNode(),
-										'Invalid JSON in Invoice Rows (JSON) field',
-										{ itemIndex: i },
-									);
-								}
-							} else if (Array.isArray(invoiceRowsJson)) {
-								rows = invoiceRowsJson as IDataObject[];
-							}
+						const jsonRows = parseRowsJson.call(this, invoiceRowsJson, i);
+						if (jsonRows) {
+							rows = jsonRows;
 						} else if (invoiceRows.row) {
 							rows = invoiceRows.row as IDataObject[];
 						}
@@ -263,6 +284,25 @@ export class Fortnox implements INodeType {
 						};
 
 						const invoiceBody = body.Invoice as IDataObject;
+
+						// JSON rows replace all rows on the draft and take priority over
+						// the Invoice Rows collection in Update Fields.
+						const updateRowsJson = parseRowsJson.call(
+							this,
+							this.getNodeParameter('invoiceRowsJson', i, '') as string | IDataObject[],
+							i,
+						);
+						if (updateRowsJson) {
+							let jsonRows = updateRowsJson;
+							if ((updateFields.excludeZeroPriceRows as boolean) || false) {
+								jsonRows = jsonRows.filter((row) => Number(row.Price) !== 0);
+							}
+							jsonRows = stripEmptyRowDefaults(jsonRows);
+							if (jsonRows.length > 0) {
+								invoiceBody.InvoiceRows = jsonRows;
+							}
+							delete updateFields.InvoiceRows;
+						}
 
 						if (updateFields.InvoiceRows) {
 							let updateRows = (updateFields.InvoiceRows as IDataObject).row as IDataObject[];
